@@ -1,6 +1,3 @@
-/*
- * game_controller.cpp  --  Person 3 : Game state, controls, score and timer
- */
 #include "game_controller.h"
 
 #ifdef __APPLE__
@@ -14,7 +11,7 @@ namespace WhackGame
 
 namespace
 {
-// Button layout in world coordinates: a free strip above the lawn (y > 480).
+
 const float BUTTON_Y      = 486.0f;
 const float BUTTON_WIDTH  = 120.0f;
 const float BUTTON_HEIGHT = 32.0f;
@@ -22,7 +19,6 @@ const float BUTTON_X_PRIMARY = 20.0f;
 const float BUTTON_X_RESTART = 150.0f;
 }
 
-// Default clock: milliseconds since glutInit().
 int glutClockMs()
 {
     return glutGet(GLUT_ELAPSED_TIME);
@@ -37,8 +33,6 @@ GameController::GameController(ClockFunc clock)
 {
 }
 
-// ------------------------------- game controls -----------------------------
-
 void GameController::beginRound()
 {
     score_.startRound();
@@ -49,14 +43,14 @@ void GameController::beginRound()
 
 bool GameController::start()
 {
-    if (state_ != GAME_READY) return false;        // starting twice is not allowed
+    if (state_ != GAME_READY) return false;
     beginRound();
     return true;
 }
 
 bool GameController::pause()
 {
-    update();                                      // maybe the time just ran out
+    update();
     if (state_ != GAME_RUNNING) return false;
     timer_.pause(clock_());
     state_ = GAME_PAUSED;
@@ -73,7 +67,7 @@ bool GameController::resume()
 
 bool GameController::restart()
 {
-    beginRound();                                  // allowed from every state
+    beginRound();
     return true;
 }
 
@@ -91,15 +85,13 @@ bool GameController::primaryAction()
     case GAME_READY:   return start();
     case GAME_RUNNING: return pause();
     case GAME_PAUSED:  return resume();
-    default:           return restart();           // GAME_OVER -> "Play Again"
+    default:           return restart();
     }
 }
 
-// --------------------------------- per frame -------------------------------
-
 void GameController::update()
 {
-    if (state_ != GAME_RUNNING) return;            // no time passes while not running
+    if (state_ != GAME_RUNNING) return;
 
     timer_.update(clock_());
     if (timer_.isFinished())
@@ -108,13 +100,11 @@ void GameController::update()
 
 bool GameController::registerHit()
 {
-    update();                                      // a click after the end of time must not count
+    update();
     if (state_ != GAME_RUNNING) return false;
     score_.addHit();
     return true;
 }
-
-// ---------------------------------- getters --------------------------------
 
 GameState GameController::getState() const          { return state_; }
 bool      GameController::isRunning() const         { return state_ == GAME_RUNNING; }
@@ -135,8 +125,6 @@ const char* GameController::getStateName() const
     default:           return "GAME OVER";
     }
 }
-
-// ---------------------------------- buttons --------------------------------
 
 const char* GameController::getPrimaryButtonLabel() const
 {
@@ -171,4 +159,4 @@ bool GameController::buttonContains(ButtonId id, float worldX, float worldY)
            worldY >= r.y && worldY <= r.y + r.height;
 }
 
-} // namespace WhackGame
+}

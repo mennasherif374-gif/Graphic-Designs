@@ -1,17 +1,3 @@
-/*
- * timer_manager.h
- * ---------------------------------------------------------------------------
- * Whack-a-Mole  |  Person 3 : Game countdown timer
- *
- * A plain countdown that works with TIME VALUES given by the caller (in
- * milliseconds).  It never registers a glutTimerFunc itself, so pausing and
- * resuming can never create a second timer.  The GameController passes the
- * current time (glutGet(GLUT_ELAPSED_TIME)) on every call.
- *
- * Pause logic: while paused, update() does nothing; when we resume we restart
- * counting from "now", so the time spent in pause is never subtracted.
- * ---------------------------------------------------------------------------
- */
 #ifndef WHACK_TIMER_MANAGER_H
 #define WHACK_TIMER_MANAGER_H
 
@@ -23,23 +9,23 @@ class TimerManager
 public:
     explicit TimerManager(int durationSeconds);
 
-    void start(int nowMs);             // full time again, and start counting
-    void pause(int nowMs);             // stop counting (keeps the remaining time)
-    void resume(int nowMs);            // continue from the remaining time
-    void update(int nowMs);            // call every frame while the game runs
+    void start(int nowMs);
+    void pause(int nowMs);
+    void resume(int nowMs);
+    void update(int nowMs);
 
     int  getRemainingMs() const;
-    int  getRemainingSeconds() const;  // rounded UP: 30, 29 ... 1, 0
+    int  getRemainingSeconds() const;
     bool isRunning() const;
-    bool isFinished() const;           // remaining time reached 0
+    bool isFinished() const;
 
 private:
     int  durationMs_;
     int  remainingMs_;
-    int  lastTickMs_;                  // time of the last update
+    int  lastTickMs_;
     bool running_;
 };
 
-} // namespace WhackGame
+}
 
-#endif // WHACK_TIMER_MANAGER_H
+#endif
