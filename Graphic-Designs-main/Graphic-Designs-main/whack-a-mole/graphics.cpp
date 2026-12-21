@@ -1,3 +1,4 @@
+
 #include "graphics.h"
 
 #ifdef __APPLE__
@@ -11,16 +12,13 @@
 namespace WhackGfx
 {
 
-// ===========================================================================
-// 1. PRIVATE HELPERS
-// ===========================================================================
-namespace
-{
+using namespace Palette;   
 
+// ----------------------------- helpers -------------------------------------
 const float PI_F = 3.14159265f;
 
 const int   ELLIPSE_SEGMENTS   = 40;
-const int   ROUND_RECT_STEPS   = 8;                       // segments per corner
+const int   ROUND_RECT_STEPS   = 8;                       
 const int   ROUND_RECT_POINTS  = 4 * (ROUND_RECT_STEPS + 1);
 
 // Board geometry (world units)
@@ -38,7 +36,7 @@ const float RIM_Y = 8.0f;
 const float MOLE_SINK = MOLE_HEIGHT + 30.0f;
 
 // Background
-const float SKY_BASE_Y = 430.0f;                          // where the gradient starts
+const float SKY_BASE_Y = 430.0f;                          
 
 float clamp01(float v)
 {
@@ -46,40 +44,39 @@ float clamp01(float v)
 }
 
 // Small deterministic random generator (same picture every frame, no flicker)
-float randomFloat(unsigned int& seed)
+static float randomFloat(unsigned int& seed)
 {
     seed = seed * 1664525u + 1013904223u;
-    return static_cast<float>(seed >> 8) / 16777216.0f;   // 0 .. 1
+    return static_cast<float>(seed >> 8) / 16777216.0f;   
 }
 
 // Smooth 0..1 transition between lo and hi
-float smoothStep(float v, float lo, float hi)
+static float smoothStep(float v, float lo, float hi)
 {
     float t = clamp01((v - lo) / (hi - lo));
     return t * t * (3.0f - 2.0f * t);
 }
 
-// Saves/restores the OpenGL state we touch, so we never disturb the other
-// team members' drawing code.  Also turns on alpha blending.
-class StateGuard
+// Turn on transparency and smooth points, then restore the old state.
+static void beginDraw()
 {
-public:
-    StateGuard()
-    {
-        glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_LINE_BIT |
-                     GL_POINT_BIT | GL_COLOR_BUFFER_BIT | GL_SCISSOR_BIT);
-        glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        glEnable(GL_POINT_SMOOTH);
-    }
-    ~StateGuard() { glPopAttrib(); }
-};
+    glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_LINE_BIT |
+                 GL_POINT_BIT | GL_COLOR_BUFFER_BIT | GL_SCISSOR_BIT);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glEnable(GL_POINT_SMOOTH);
+}
+
+static void endDraw()
+{
+    glPopAttrib();
+}
 
 // ---------------------------- basic shapes ---------------------------------
 
 // Ellipse filled with a radial gradient (centre colour -> edge colour).
 // Primitive: GL_TRIANGLE_FAN
-void fillEllipseGradient(float cx, float cy, float rx, float ry,
+static void fillEllipseGradient(float cx, float cy, float rx, float ry,
                          const Color& centerColor, const Color& edgeColor,
                          int segments = ELLIPSE_SEGMENTS)
 {
@@ -95,14 +92,14 @@ void fillEllipseGradient(float cx, float cy, float rx, float ry,
     glEnd();
 }
 
-void fillEllipse(float cx, float cy, float rx, float ry, const Color& c,
+static void fillEllipse(float cx, float cy, float rx, float ry, const Color& c,
                  int segments = ELLIPSE_SEGMENTS)
 {
     fillEllipseGradient(cx, cy, rx, ry, c, c, segments);
 }
 
 // Ellipse outline.  Primitive: GL_LINE_LOOP
-void outlineEllipse(float cx, float cy, float rx, float ry, const Color& c,
+static void outlineEllipse(float cx, float cy, float rx, float ry, const Color& c,
                     float width, int segments = ELLIPSE_SEGMENTS)
 {
     glLineWidth(width);
@@ -117,7 +114,7 @@ void outlineEllipse(float cx, float cy, float rx, float ry, const Color& c,
 }
 
 // Computes the outline points of a rounded rectangle (counter-clockwise).
-void buildRoundRect(float x, float y, float w, float h, float r,
+static void roundRectPoints(float x, float y, float w, float h, float r,
                     float* px, float* py)
 {
     const float cx[4] = { x + w - r, x + r,     x + r, x + w - r };
@@ -125,9 +122,11 @@ void buildRoundRect(float x, float y, float w, float h, float r,
     int n = 0;
     for (int c = 0; c < 4; ++c)
     {
+        // each corner is a 90-degree arc; s walks along that arc
         for (int s = 0; s <= ROUND_RECT_STEPS; ++s)
         {
-            float a = (90.0f * c + 90.0f * s / ROUND_RECT_STEPS) * PI_F / 180.0f;
+            const float degrees = 90.0f * c + 90.0f * s / ROUND_RECT_STEPS;
+            const float a = degrees * PI_F / 180.0f;      
             px[n] = cx[c] + r * std::cos(a);
             py[n] = cy[c] + r * std::sin(a);
             ++n;
@@ -137,11 +136,11 @@ void buildRoundRect(float x, float y, float w, float h, float r,
 
 // Rounded rectangle with a vertical colour gradient (bottom -> top).
 // Primitive: GL_TRIANGLE_FAN
-void fillRoundRect(float x, float y, float w, float h, float r,
+static void fillRoundRect(float x, float y, float w, float h, float r,
                    const Color& top, const Color& bottom)
 {
     float px[ROUND_RECT_POINTS], py[ROUND_RECT_POINTS];
-    buildRoundRect(x, y, w, h, r, px, py);
+    roundRectPoints(x, y, w, h, r, px, py);
 
     glBegin(GL_TRIANGLE_FAN);
     applyColor(mixColor(bottom, top, 0.5f));
@@ -151,17 +150,17 @@ void fillRoundRect(float x, float y, float w, float h, float r,
         applyColor(mixColor(bottom, top, (py[i] - y) / h));
         glVertex2f(px[i], py[i]);
     }
-    applyColor(mixColor(bottom, top, (py[0] - y) / h));   // close the shape
+    applyColor(mixColor(bottom, top, (py[0] - y) / h));   
     glVertex2f(px[0], py[0]);
     glEnd();
 }
 
 // Primitive: GL_LINE_LOOP
-void outlineRoundRect(float x, float y, float w, float h, float r,
+static void outlineRoundRect(float x, float y, float w, float h, float r,
                       const Color& c, float width)
 {
     float px[ROUND_RECT_POINTS], py[ROUND_RECT_POINTS];
-    buildRoundRect(x, y, w, h, r, px, py);
+    roundRectPoints(x, y, w, h, r, px, py);
 
     glLineWidth(width);
     applyColor(c);
@@ -172,7 +171,7 @@ void outlineRoundRect(float x, float y, float w, float h, float r,
 }
 
 // Five-pointed star (used for the "dizzy" stars).  Primitive: GL_TRIANGLE_FAN
-void drawStar(float cx, float cy, float outer, float inner, const Color& c)
+static void drawStar(float cx, float cy, float outer, float inner, const Color& c)
 {
     glBegin(GL_TRIANGLE_FAN);
     applyColor(c);
@@ -189,7 +188,7 @@ void drawStar(float cx, float cy, float outer, float inner, const Color& c)
 // ------------------------------ scenery ------------------------------------
 
 // A small tuft of three grass blades.  Primitive: GL_TRIANGLES
-void drawGrassTuft(float x, float y, float size, const Color& base)
+static void drawGrassTuft(float x, float y, float size, const Color& base)
 {
     const float lean[3]   = { -0.45f, 0.0f, 0.45f };
     const float height[3] = {  0.80f, 1.0f, 0.75f };
@@ -210,7 +209,7 @@ void drawGrassTuft(float x, float y, float size, const Color& base)
 }
 
 // Flower: stem (GL_LINES) + 5 round petals + centre (GL_TRIANGLE_FAN).
-void drawFlower(float x, float y, float size, const Color& petal)
+static void drawFlower(float x, float y, float size, const Color& petal)
 {
     glLineWidth(2.0f);
     applyColor(shadeColor(Palette::GRASS_BLADE, 0.85f));
@@ -229,36 +228,35 @@ void drawFlower(float x, float y, float size, const Color& petal)
 }
 
 // Small stone.  Primitive: GL_POLYGON (convex, 7 corners)
-void drawStone(float x, float y, float size)
+// One lumpy 7-corner blob (used for the stone and its highlight).
+static void stoneBlob(float cx, float cy, float rx, float ry, const Color& c)
 {
     const float radius[7] = { 1.0f, 0.92f, 1.0f, 0.95f, 1.0f, 0.90f, 0.98f };
 
-    fillEllipse(x + size * 0.1f, y - size * 0.30f, size * 1.1f, size * 0.30f,
-                Palette::SHADOW, 20);
-
     glBegin(GL_POLYGON);
-    applyColor(Palette::STONE);
+    applyColor(c);
     for (int i = 0; i < 7; ++i)
     {
-        float a = 2.0f * PI_F * i / 7.0f + 0.3f;
-        glVertex2f(x + size * radius[i] * std::cos(a),
-                   y + size * 0.6f * radius[i] * std::sin(a));
-    }
-    glEnd();
-
-    glBegin(GL_POLYGON);                                   // highlight
-    applyColor(withAlpha(Palette::STONE_LIGHT, 0.85f));
-    for (int i = 0; i < 7; ++i)
-    {
-        float a = 2.0f * PI_F * i / 7.0f + 0.3f;
-        glVertex2f(x - size * 0.15f + size * 0.5f * radius[i] * std::cos(a),
-                   y + size * 0.12f + size * 0.28f * radius[i] * std::sin(a));
+        const float a = 2.0f * PI_F * i / 7.0f + 0.3f;
+        glVertex2f(cx + rx * radius[i] * std::cos(a),
+                   cy + ry * radius[i] * std::sin(a));
     }
     glEnd();
 }
 
+// Small stone: shadow + body + highlight.  Primitive: GL_POLYGON
+static void drawStone(float x, float y, float size)
+{
+    fillEllipse(x + size * 0.1f, y - size * 0.30f, size * 1.1f, size * 0.30f,
+                Palette::SHADOW, 20);
+
+    stoneBlob(x, y, size, size * 0.6f, Palette::STONE);
+    stoneBlob(x - size * 0.15f, y + size * 0.12f, size * 0.5f, size * 0.28f,
+              withAlpha(Palette::STONE_LIGHT, 0.85f));
+}
+
 // Rolling hill.  Primitive: GL_QUAD_STRIP
-void drawHills(float baseY, float topY, float amplitude, float frequency,
+static void drawHills(float baseY, float topY, float amplitude, float frequency,
                float phase, const Color& color, float baseShade)
 {
     glBegin(GL_QUAD_STRIP);
@@ -275,7 +273,7 @@ void drawHills(float baseY, float topY, float amplitude, float frequency,
 }
 
 // 'warm' (0..1) turns the sun orange at sunset.
-void drawSun(float cx, float cy, float alpha, float warm)
+static void drawSun(float cx, float cy, float alpha, float warm)
 {
     if (alpha <= 0.01f) return;
 
@@ -288,7 +286,7 @@ void drawSun(float cx, float cy, float alpha, float warm)
 
     glLineWidth(3.0f);
     applyColor(withAlpha(core, 0.85f * alpha));
-    glBegin(GL_LINES);                                     // sun rays
+    glBegin(GL_LINES);                                    
     for (int i = 0; i < 12; ++i)
     {
         float a = 2.0f * PI_F * i / 12.0f;
@@ -302,7 +300,7 @@ void drawSun(float cx, float cy, float alpha, float warm)
                         withAlpha(core, alpha), 36);
 }
 
-void drawMoon(float cx, float cy, float alpha)
+static void drawMoon(float cx, float cy, float alpha)
 {
     if (alpha <= 0.01f) return;
 
@@ -321,29 +319,29 @@ void drawMoon(float cx, float cy, float alpha)
 
 // Cloud = overlapping ellipses: a bluish underside, the puffs, and a small highlight.
 // 'tint' lets the cloud turn pink at sunset.
-void drawCloud(float cx, float cy, float s, float alpha, const Color& tint)
+static void drawCloud(float cx, float cy, float s, float alpha, const Color& tint)
 {
     const Color c     = withAlpha(tint, alpha);
     const Color shade = withAlpha(mixColor(Palette::CLOUD_SHADE, tint, 0.3f), alpha);
 
-    fillEllipse(cx + 2.0f * s,  cy - 5.0f * s,  50.0f * s, 14.0f * s, shade);   // underside
+    fillEllipse(cx + 2.0f * s,  cy - 5.0f * s,  50.0f * s, 14.0f * s, shade);   
     fillEllipse(cx,             cy,             48.0f * s, 18.0f * s, c);
     fillEllipse(cx - 28.0f * s, cy + 10.0f * s, 26.0f * s, 20.0f * s, c);
     fillEllipse(cx + 6.0f * s,  cy + 18.0f * s, 32.0f * s, 26.0f * s, c);
     fillEllipse(cx + 34.0f * s, cy + 8.0f * s,  24.0f * s, 18.0f * s, c);
     fillEllipse(cx + 2.0f * s,  cy + 30.0f * s, 12.0f * s,  5.0f * s,
-                withAlpha(Palette::WHITE, 0.55f * alpha), 16);                   // highlight
+                withAlpha(Palette::WHITE, 0.55f * alpha), 16);                   
 }
 
 // Four-point sparkle.  Primitive: GL_TRIANGLE_FAN
-void drawSparkle(float cx, float cy, float size, const Color& c)
+static void drawSparkle(float cx, float cy, float size, const Color& c)
 {
     glBegin(GL_TRIANGLE_FAN);
     applyColor(c);
     glVertex2f(cx, cy);
     for (int i = 0; i <= 8; ++i)
     {
-        float r = (i % 2 == 0) ? size : size * 0.28f;     // long tips on the axes
+        float r = (i % 2 == 0) ? size : size * 0.28f;     
         float a = i * PI_F / 4.0f;
         glVertex2f(cx + r * std::cos(a), cy + r * std::sin(a));
     }
@@ -351,9 +349,8 @@ void drawSparkle(float cx, float cy, float size, const Color& c)
 }
 
 // Round bush made of three overlapping gradient ellipses + ground shadow.
-void drawBush(float x, float y, float size)
+static void drawBush(float x, float y, float size)
 {
-    using namespace Palette;
     fillEllipse(x, y - size * 0.15f, size * 1.5f, size * 0.25f, SHADOW, 20);
     fillEllipseGradient(x - size * 0.6f, y + size * 0.35f, size * 0.75f, size * 0.65f,
                         BUSH_LIGHT, BUSH_DARK, 24);
@@ -362,33 +359,33 @@ void drawBush(float x, float y, float size)
     fillEllipseGradient(x, y + size * 0.55f, size * 0.85f, size * 0.75f,
                         shadeColor(BUSH_LIGHT, 1.1f), BUSH_DARK, 24);
     fillEllipse(x - size * 0.25f, y + size * 0.85f, size * 0.25f, size * 0.12f,
-                withAlpha(WHITE, 0.18f), 12);                                 // highlight
+                withAlpha(WHITE, 0.18f), 12);                                 
 }
 
 // Small static butterfly (4 wings + body + antennae).  Primitive: GL_LINES for the body.
-void drawButterfly(float x, float y, float size, const Color& wing, float alpha)
+static void drawButterfly(float x, float y, float size, const Color& wing, float alpha)
 {
     if (alpha <= 0.02f) return;
 
     for (int s = -1; s <= 1; s += 2)
     {
         fillEllipse(x + s * size * 0.55f, y + size * 0.35f, size * 0.55f, size * 0.75f,
-                    withAlpha(wing, alpha), 16);                              // upper wing
+                    withAlpha(wing, alpha), 16);                              
         fillEllipse(x + s * size * 0.40f, y - size * 0.45f, size * 0.38f, size * 0.50f,
-                    withAlpha(shadeColor(wing, 0.85f), alpha), 16);           // lower wing
+                    withAlpha(shadeColor(wing, 0.85f), alpha), 16);           
     }
     glLineWidth(2.0f);
     applyColor(withAlpha(Palette::FUR_DARK, alpha));
     glBegin(GL_LINES);
-    glVertex2f(x, y - size * 0.7f);  glVertex2f(x, y + size * 0.6f);                 // body
-    glVertex2f(x, y + size * 0.6f);  glVertex2f(x - size * 0.4f, y + size * 1.1f);   // antennae
+    glVertex2f(x, y - size * 0.7f);  glVertex2f(x, y + size * 0.6f);                
+    glVertex2f(x, y + size * 0.6f);  glVertex2f(x - size * 0.4f, y + size * 1.1f);   
     glVertex2f(x, y + size * 0.6f);  glVertex2f(x + size * 0.4f, y + size * 1.1f);
     glEnd();
 }
 
 // Fireflies for the night (fixed positions on the free margins, no flicker).
 // Primitive: GL_POINTS (bright core) + soft glow ellipses.
-void drawFireflies(float alpha)
+static void drawFireflies(float alpha)
 {
     if (alpha <= 0.02f) return;
 
@@ -411,10 +408,10 @@ void drawFireflies(float alpha)
 
 // One slightly wavy wood-grain line.  Primitive: GL_LINE_STRIP
 // (the caller sets the colour and line width)
-void drawGrainLine(float x0, float y0, float x1, float y1, float wave, float phase)
+static void drawGrainLine(float x0, float y0, float x1, float y1, float wave, float phase)
 {
     const int STEPS = 24;
-    const float nx = -(y1 - y0), ny = (x1 - x0);          // direction perpendicular to the line
+    const float nx = -(y1 - y0), ny = (x1 - x0);          
     const float len = std::sqrt(nx * nx + ny * ny);
 
     glBegin(GL_LINE_STRIP);
@@ -422,25 +419,75 @@ void drawGrainLine(float x0, float y0, float x1, float y1, float wave, float pha
     {
         const float t = static_cast<float>(i) / STEPS;
         const float w = wave * std::sin(t * 14.0f + phase);
-        glVertex2f(x0 + (x1 - x0) * t + w * nx / len,
-                   y0 + (y1 - y0) * t + w * ny / len);
+        // slide along the line (t), then step sideways by w to give it thickness
+        const float sideX = w * nx / len;
+        const float sideY = w * ny / len;
+        glVertex2f(x0 + (x1 - x0) * t + sideX,
+                   y0 + (y1 - y0) * t + sideY);
     }
     glEnd();
 }
 
 // Stars, visible only at night.  Primitive: GL_POINTS
-void drawStars(float alpha)
+static void drawStars(float alpha)
 {
     if (alpha <= 0.02f) return;
 
-    unsigned int seed = 777u;
+    // The same fixed star positions and brightness on every frame.
+    static const float stars[45][3] = {
+        { 429.756927f, 563.308838f, 0.91893065f },
+        { 343.666565f, 484.253937f, 0.796575606f },
+        { 207.599976f, 523.633057f, 0.889718354f },
+        { 175.421616f, 501.233124f, 0.918310761f },
+        { 508.008514f, 517.111328f, 0.708289564f },
+        { 536.59198f, 556.283386f, 0.561158657f },
+        { 307.161438f, 550.995605f, 0.749720931f },
+        { 687.769531f, 475.667114f, 0.982694149f },
+        { 184.357361f, 532.897461f, 0.830317736f },
+        { 503.720154f, 556.335083f, 0.892585456f },
+        { 728.977356f, 532.828003f, 0.932294607f },
+        { 435.027893f, 562.618896f, 0.800653577f },
+        { 134.032013f, 580.115112f, 0.534878731f },
+        { 327.075195f, 506.822266f, 0.663279653f },
+        { 314.085999f, 490.444153f, 0.668718457f },
+        { 377.512268f, 533.393494f, 0.962375581f },
+        { 589.258972f, 546.538452f, 0.785575449f },
+        { 195.398331f, 463.815796f, 0.890686154f },
+        { 799.65918f, 461.221405f, 0.678349018f },
+        { 100.980713f, 512.815796f, 0.884083033f },
+        { 706.010254f, 593.153931f, 0.903762579f },
+        { 124.60656f, 552.850464f, 0.867001593f },
+        { 742.390625f, 597.798035f, 0.607798338f },
+        { 276.545807f, 454.954102f, 0.542501867f },
+        { 65.9080505f, 488.489471f, 0.738438129f },
+        { 616.532959f, 516.791809f, 0.894861519f },
+        { 45.7912903f, 489.291992f, 0.507710218f },
+        { 702.618164f, 475.044342f, 0.56137836f },
+        { 700.784973f, 591.918213f, 0.541700959f },
+        { 793.448364f, 535.919678f, 0.90242219f },
+        { 778.890259f, 467.822723f, 0.589321375f },
+        { 566.380981f, 516.522034f, 0.735984743f },
+        { 227.401154f, 592.968384f, 0.854462743f },
+        { 345.863861f, 467.88504f, 0.836274445f },
+        { 573.842041f, 501.116577f, 0.627995789f },
+        { 562.295898f, 569.567932f, 0.706550598f },
+        { 479.817047f, 551.169983f, 0.83210063f },
+        { 631.11499f, 542.695801f, 0.855626822f },
+        { 689.940674f, 559.4776f, 0.505918264f },
+        { 305.140106f, 595.07312f, 0.616557598f },
+        { 226.922897f, 568.46991f, 0.564739585f },
+        { 460.226715f, 585.388245f, 0.976196349f },
+        { 631.539368f, 532.90509f, 0.511136413f },
+        { 675.074646f, 545.43103f, 0.716834724f },
+        { 762.624023f, 563.746826f, 0.571850717f },
+    };
     glPointSize(2.5f);
     glBegin(GL_POINTS);
     for (int i = 0; i < 45; ++i)
     {
-        float x = randomFloat(seed) * WORLD_WIDTH;
-        float y = SKY_BASE_Y + 20.0f + randomFloat(seed) * (WORLD_HEIGHT - SKY_BASE_Y - 20.0f);
-        float twinkle = 0.5f + 0.5f * randomFloat(seed);
+        float x = stars[i][0];
+        float y = stars[i][1];
+        float twinkle = stars[i][2];
         applyColor(withAlpha(Palette::WHITE, alpha * twinkle));
         glVertex2f(x, y);
     }
@@ -454,27 +501,33 @@ void drawStars(float alpha)
 
 // ---------------------- window <-> world conversion ------------------------
 
-// Largest 4:3 rectangle centred in the window (letter-box).
-void computeViewport(int winW, int winH, int& vx, int& vy, int& vw, int& vh)
+// The biggest 4:3 area that fits in the window, centred (black bars fill the rest).
+struct Viewport
+{
+    int x, y, w, h;
+};
+
+static Viewport computeViewport(int winW, int winH)
 {
     if (winW < 1) winW = 1;
     if (winH < 1) winH = 1;
-    float sx = winW / WORLD_WIDTH;
-    float sy = winH / WORLD_HEIGHT;
-    float s  = (sx < sy) ? sx : sy;
-    vw = static_cast<int>(WORLD_WIDTH  * s);
-    vh = static_cast<int>(WORLD_HEIGHT * s);
-    vx = (winW - vw) / 2;
-    vy = (winH - vh) / 2;
+
+    const float scaleX = static_cast<float>(winW) / WORLD_WIDTH;
+    const float scaleY = static_cast<float>(winH) / WORLD_HEIGHT;
+    const float scale  = (scaleX < scaleY) ? scaleX : scaleY;
+
+    Viewport vp;
+    vp.w = static_cast<int>(WORLD_WIDTH  * scale);
+    vp.h = static_cast<int>(WORLD_HEIGHT * scale);
+    vp.x = (winW - vp.w) / 2;
+    vp.y = (winH - vp.h) / 2;
+    return vp;
 }
 
-// ===========================================================================
-// 2. MOLE PARTS   (local coordinates: x = 0 is the centre, y = 0 is the hole
-//    centre line, the mole grows upwards, MOLE_HEIGHT = 115)
-// ===========================================================================
-void drawMoleParts(MoleMood mood)
+// ---------------------------- mole parts -----------------------------------
+// x = 0 is the mole centre, y = 0 is the hole centre line, MOLE_HEIGHT = 115.
+static void drawMoleParts(MoleMood mood)
 {
-    using namespace Palette;
     const bool hit = (mood == MOLE_HIT);
     const Color outline = shadeColor(FUR_DARK, 0.55f);
 
@@ -520,7 +573,7 @@ void drawMoleParts(MoleMood mood)
         fillEllipseGradient(px, 8.0f, 14.0f, 12.0f, FUR_MID, FUR_DARK, 24);
         outlineEllipse(px, 8.0f, 14.0f, 12.0f, outline, 1.5f, 24);
 
-        glBegin(GL_TRIANGLES);                              // three claws
+        glBegin(GL_TRIANGLES);                             
         applyColor(CLAW);
         for (int k = -1; k <= 1; ++k)
         {
@@ -632,7 +685,7 @@ void drawMoleParts(MoleMood mood)
     glBegin(GL_LINES);
     for (int s = -1; s <= 1; s += 2)
     {
-        const float innerX = s * 17.0f - s * 5.0f;          // end closer to the nose
+        const float innerX = s * 17.0f - s * 5.0f;          
         const float outerX = s * 17.0f + s * 7.0f;
         const float innerY = hit ? 83.0f : 81.0f;
         const float outerY = hit ? 79.0f : 82.0f;
@@ -718,13 +771,11 @@ void drawMoleParts(MoleMood mood)
     }
 }
 
-// ===========================================================================
-// 3. HOLE PARTS
-// ===========================================================================
+// ----------------------------- hole parts ----------------------------------
 
 // Makes the outer edge of the dirt ring lumpy: returns a scale >= 1 for angle 'a'.
 // The back and the front of the hole use the same formula, so the halves fit.
-float dirtScale(float a, int holeIndex)
+static float dirtScale(float a, int holeIndex)
 {
     const float k = static_cast<float>(holeIndex);
     return 1.0f + 0.022f * (1.0f + std::sin(7.0f * a + 1.7f * k))
@@ -732,9 +783,8 @@ float dirtScale(float a, int holeIndex)
 }
 
 // Back of the hole: halo, shadow, dirt ring, dark inside (3 depth layers).
-void drawHoleBack(int index)
+static void drawHoleBack(int index)
 {
-    using namespace Palette;
     const Point2 c = getHoleCenter(index);
 
     // soft light halo on the grass + drop shadow
@@ -806,9 +856,8 @@ void drawHoleBack(int index)
 
 // Front lip of the hole: drawn AFTER the mole, so the mole looks like it is
 // inside the hole.  Primitive: GL_QUAD_STRIP
-void drawHoleFront(int index)
+static void drawHoleFront(int index)
 {
-    using namespace Palette;
     const Point2 c = getHoleCenter(index);
     const int STEPS = 24;
     const Color innerColor = mixColor(RIM_DARK, RIM_LIGHT, 0.88f);
@@ -853,33 +902,33 @@ void drawHoleFront(int index)
     drawGrassTuft(c.x + 84.0f, c.y - 28.0f, 12.0f, GRASS_BLADE);
 }
 
-// Only the part of the screen ABOVE the front edge of the hole may show the
-// mole.  We use the scissor test (needs the viewport made by setupProjection).
-void enableHoleClip(const Point2& c)
+// The mole may only show above the front edge of its hole (scissor test).
+static void enableHoleClip(const Point2& c)
 {
-    GLint vp[4];
-    glGetIntegerv(GL_VIEWPORT, vp);
-    const float sx = vp[2] / WORLD_WIDTH;
-    const float sy = vp[3] / WORLD_HEIGHT;
+    GLint viewport[4];
+    glGetIntegerv(GL_VIEWPORT, viewport);
 
-    const float left   = c.x - (HOLE_RADIUS_X + RIM_X);
-    const float width  = 2.0f * (HOLE_RADIUS_X + RIM_X);
-    const float bottom = c.y - HOLE_RADIUS_Y;
+    const float scaleX = viewport[2] / WORLD_WIDTH;
+    const float scaleY = viewport[3] / WORLD_HEIGHT;
 
-    const int x0 = static_cast<int>(std::floor(vp[0] + left * sx));
-    const int y0 = static_cast<int>(std::floor(vp[1] + bottom * sy));
-    const int w  = static_cast<int>(std::ceil(width * sx)) + 1;
-    const int h  = static_cast<int>(std::ceil((WORLD_HEIGHT - bottom) * sy)) + 1;
+    // the hole's box, from its bottom edge up to the top of the world
+    const float worldLeft   = c.x - (HOLE_RADIUS_X + RIM_X);
+    const float worldBottom = c.y - HOLE_RADIUS_Y;
+    const float worldWidth  = 2.0f * (HOLE_RADIUS_X + RIM_X);
+
+    // same rectangle in window pixels, which is what glScissor takes
+    const int x = static_cast<int>(std::floor(viewport[0] + worldLeft * scaleX));
+    const int y = static_cast<int>(std::floor(viewport[1] + worldBottom * scaleY));
+    const int w = static_cast<int>(std::ceil(worldWidth * scaleX)) + 1;
+    const int h = static_cast<int>(std::ceil((WORLD_HEIGHT - worldBottom) * scaleY)) + 1;
+
+    if (w < 1 || h < 1) return;          // a window too small to draw in
 
     glEnable(GL_SCISSOR_TEST);
-    glScissor(x0, y0, w, h);
+    glScissor(x, y, w, h);
 }
 
-} // anonymous namespace
-
-// ===========================================================================
-// 4. COLOUR SYSTEM  (public helpers)
-// ===========================================================================
+// -------------------------- colour system ----------------------------------
 Color makeColor(float r, float g, float b, float a)
 {
     Color c = { r, g, b, a };
@@ -909,16 +958,13 @@ void applyColor(const Color& c)
     glColor4f(c.r, c.g, c.b, c.a);
 }
 
-// ===========================================================================
-// 5. PUBLIC API
-// ===========================================================================
+// ---------------------------- public API -----------------------------------
 
 // ------------------------- window / coordinates ----------------------------
 void setupProjection(int windowWidth, int windowHeight)
 {
-    int vx, vy, vw, vh;
-    computeViewport(windowWidth, windowHeight, vx, vy, vw, vh);
-    glViewport(vx, vy, vw, vh);
+    const Viewport vp = computeViewport(windowWidth, windowHeight);
+    glViewport(vp.x, vp.y, vp.w, vp.h);
 
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
@@ -931,15 +977,14 @@ void setupProjection(int windowWidth, int windowHeight)
 bool windowToWorld(int mouseX, int mouseY, int windowWidth, int windowHeight,
                    float& worldX, float& worldY)
 {
-    int vx, vy, vw, vh;
-    computeViewport(windowWidth, windowHeight, vx, vy, vw, vh);
-    if (vw <= 0 || vh <= 0) return false;
+    const Viewport vp = computeViewport(windowWidth, windowHeight);
+    if (vp.w <= 0 || vp.h <= 0) return false;
 
     // GLUT's Y starts at the top, OpenGL's Y starts at the bottom.
     const int yFromBottom = windowHeight - mouseY;
 
-    worldX = (mouseX - vx) * WORLD_WIDTH  / vw;
-    worldY = (yFromBottom - vy) * WORLD_HEIGHT / vh;
+    worldX = (mouseX - vp.x) * WORLD_WIDTH / vp.w;
+    worldY = (yFromBottom - vp.y) * WORLD_HEIGHT / vp.h;
 
     return worldX >= 0.0f && worldX <= WORLD_WIDTH &&
            worldY >= 0.0f && worldY <= WORLD_HEIGHT;
@@ -974,8 +1019,7 @@ bool isPointOnMole(int holeIndex, float moleRaise, float worldX, float worldY)
 // ------------------------------ background ---------------------------------
 void drawBackground(float dayFactor)
 {
-    using namespace Palette;
-    StateGuard guard;
+    beginDraw();
     const float day = clamp01(dayFactor);
 
     // 'sunset' is 0 at full day and at full night, and 1 when dayFactor = 0.5
@@ -1060,13 +1104,13 @@ void drawBackground(float dayFactor)
     drawButterfly( 22.0f, 330.0f, 8.0f, BUTTERFLY_ORANGE, dayLife);
     drawButterfly(782.0f, 300.0f, 7.0f, BUTTERFLY_BLUE,   dayLife);
     drawFireflies(1.0f - smoothStep(day, 0.15f, 0.50f));
+    endDraw();
 }
 
 // -------------------------------- board ------------------------------------
 void drawGameBoard()
 {
-    using namespace Palette;
-    StateGuard guard;
+    beginDraw();
 
     const float lawnX = BOARD_X + LAWN_INSET;
     const float lawnY = BOARD_Y + LAWN_INSET;
@@ -1169,12 +1213,13 @@ void drawGameBoard()
     drawFlower(722.0f, 420.0f, 6.0f, FLOWER_YELLOW);
     drawFlower(78.0f, 82.0f, 6.0f, FLOWER_WHITE);
     drawFlower(722.0f, 82.0f, 6.0f, FLOWER_PINK);
+    endDraw();
 }
 
 // ----------------------------- holes and mole ------------------------------
 void drawMole(float x, float y, float scale, MoleMood mood)
 {
-    StateGuard guard;
+    beginDraw();
     glPushMatrix();
     glTranslatef(x, y, 0.0f);
     // a mole that has just been whacked leans over for a moment (R3 : glRotatef)
@@ -1182,13 +1227,14 @@ void drawMole(float x, float y, float scale, MoleMood mood)
     glScalef(scale, scale, 1.0f);
     drawMoleParts(mood);
     glPopMatrix();
+    endDraw();
 }
 
 void drawHole(int holeIndex, float raise, MoleMood mood)
 {
     if (holeIndex < 0 || holeIndex >= HOLE_COUNT) return;
 
-    StateGuard guard;
+    beginDraw();
     const Point2 c = getHoleCenter(holeIndex);
     const float r = clamp01(raise);
 
@@ -1202,6 +1248,7 @@ void drawHole(int holeIndex, float raise, MoleMood mood)
     }
 
     drawHoleFront(holeIndex);
+    endDraw();
 }
 
 void drawHoles(const MoleView* moles)
@@ -1219,7 +1266,7 @@ void drawDayNightTint(float dayFactor)
     const float night = 1.0f - clamp01(dayFactor);
     if (night <= 0.01f) return;
 
-    StateGuard guard;
+    beginDraw();
     applyColor(withAlpha(Palette::NIGHT_TINT, 0.40f * night));
     glBegin(GL_QUADS);                       // one transparent dark-blue layer
     glVertex2f(0.0f, 0.0f);
@@ -1227,6 +1274,7 @@ void drawDayNightTint(float dayFactor)
     glVertex2f(WORLD_WIDTH, WORLD_HEIGHT);
     glVertex2f(0.0f, WORLD_HEIGHT);
     glEnd();
+    endDraw();
 }
 
 // ------------------------------ whole scene --------------------------------
