@@ -5,52 +5,51 @@
 namespace WhackGfx
 {
 
-// ============================ World & layout constants ======================
-const float WORLD_WIDTH  = 800.0f;   // suggested window width  (pixels)
-const float WORLD_HEIGHT = 600.0f;   // suggested window height (pixels)
+// ------------------------- world and layout constants -----------------------
+const float WORLD_WIDTH  = 800.0f;   
+const float WORLD_HEIGHT = 600.0f;   
 
 const int   HOLE_COLUMNS = 3;
 const int   HOLE_ROWS    = 2;
 const int   HOLE_COUNT   = 6;
 
-const float HOLE_FIRST_X   = 190.0f; // x of column 0
-const float HOLE_STEP_X    = 210.0f; // distance between columns
-const float HOLE_TOP_ROW_Y = 300.0f; // y of row 0 (top row)
-const float HOLE_STEP_Y    = 170.0f; // distance between rows
+const float HOLE_FIRST_X   = 190.0f; 
+const float HOLE_STEP_X    = 210.0f; 
+const float HOLE_TOP_ROW_Y = 300.0f; 
+const float HOLE_STEP_Y    = 170.0f; 
 
-const float HOLE_RADIUS_X  = 68.0f;  // half width  of a hole (ellipse)
-const float HOLE_RADIUS_Y  = 26.0f;  // half height of a hole (ellipse)
+const float HOLE_RADIUS_X  = 68.0f;  
+const float HOLE_RADIUS_Y  = 26.0f;  
 
-const float MOLE_HEIGHT     = 115.0f; // height of the mole above the hole centre
-const float MOLE_HALF_WIDTH = 50.0f;  // half width of the mole (for hit tests)
+const float MOLE_HEIGHT     = 115.0f; 
+const float MOLE_HALF_WIDTH = 50.0f;  
 
-// ================================= Data types ===============================
+// ------------------------------- data types --------------------------------
 struct Point2 { float x; float y; };
 
-struct Color  { float r; float g; float b; float a; };   // all values 0..1
+struct Color  { float r; float g; float b; float a; };   
 
 // How the mole looks.
 enum MoleMood
 {
-    MOLE_NORMAL = 0,   // happy face
-    MOLE_HIT    = 1    // just whacked: X eyes, open mouth, stars
+    MOLE_NORMAL = 0,   
+    MOLE_HIT    = 1    
 };
 
 // State of one hole, filled by Person 2 and passed to drawHoles().
 struct MoleView
 {
-    float    raise;    // 0 = hidden inside the hole ... 1 = fully out
-    MoleMood mood;
-    MoleView() : raise(0.0f), mood(MOLE_NORMAL) {}
+    float    raise = 0.0f;          
+    MoleMood mood  = MOLE_NORMAL;
 };
 
-// ============================== Colour system ===============================
+// ----------------------------- colour system -------------------------------
 // Helpers (see graphics.cpp)
 Color makeColor(float r, float g, float b, float a = 1.0f);
-Color mixColor(const Color& a, const Color& b, float t);   // t=0 -> a, t=1 -> b
-Color shadeColor(const Color& c, float factor);            // <1 darker, >1 lighter
+Color mixColor(const Color& a, const Color& b, float t);   
+Color shadeColor(const Color& c, float factor);           
 Color withAlpha(const Color& c, float alpha);
-void  applyColor(const Color& c);                          // glColor4f wrapper
+void  applyColor(const Color& c);                          
 
 // The whole palette of the game. Change a value here and it changes everywhere.
 namespace Palette
@@ -112,10 +111,10 @@ namespace Palette
     const Color HIT_BUMP          = { 0.88f, 0.36f, 0.30f, 0.75f };
 
     // --- added in the visual enhancement pass (new names only, nothing renamed) ---
-    const Color SUNSET_TOP        = { 0.55f, 0.35f, 0.62f, 1.0f };   // sky at sunset (top)
-    const Color SUNSET_HORIZON    = { 1.00f, 0.55f, 0.35f, 1.0f };   // sky at sunset (horizon)
-    const Color SUNSET_SUN        = { 1.00f, 0.55f, 0.20f, 1.0f };   // orange sun / horizon glow
-    const Color CLOUD_SHADE       = { 0.80f, 0.86f, 0.95f, 1.0f };   // bluish cloud underside
+    const Color SUNSET_TOP        = { 0.55f, 0.35f, 0.62f, 1.0f };   
+    const Color SUNSET_HORIZON    = { 1.00f, 0.55f, 0.35f, 1.0f };  
+    const Color SUNSET_SUN        = { 1.00f, 0.55f, 0.20f, 1.0f };   
+    const Color CLOUD_SHADE       = { 0.80f, 0.86f, 0.95f, 1.0f };  
     const Color BUSH_LIGHT        = { 0.36f, 0.68f, 0.34f, 1.0f };
     const Color BUSH_DARK         = { 0.20f, 0.46f, 0.22f, 1.0f };
     const Color FIREFLY           = { 1.00f, 0.95f, 0.45f, 1.0f };
@@ -123,7 +122,7 @@ namespace Palette
     const Color BUTTERFLY_BLUE    = { 0.45f, 0.65f, 1.00f, 1.0f };
 }
 
-// ============================ Window / coordinates ==========================
+// -------------------------- window / coordinates ----------------------------
 // Call from the GLUT reshape callback (glutReshapeFunc).
 // Sets viewport + orthographic projection 0..800 x 0..600 (keeps 4:3).
 void setupProjection(int windowWidth, int windowHeight);
@@ -134,17 +133,17 @@ void setupProjection(int windowWidth, int windowHeight);
 bool windowToWorld(int mouseX, int mouseY, int windowWidth, int windowHeight,
                    float& worldX, float& worldY);
 
-// Centre of hole 0..5 (see the layout at the top).  Invalid index -> (0,0).
+// Centre of hole 0..5 (index = row * 3 + col).  Invalid index -> (0,0).
 Point2 getHoleCenter(int holeIndex);
 
 // True if the world point (x, y) touches the visible mole of that hole.
 bool isPointOnMole(int holeIndex, float moleRaise, float worldX, float worldY);
 
-// =================================== Drawing ================================
+// -------------------------------- drawing ----------------------------------
 // dayFactor : 1 = bright day, 0 = night, around 0.5 = orange sunset sky.
 
-void drawBackground(float dayFactor = 1.0f);   // sky, sun/moon, hills, meadow
-void drawGameBoard();                          // wooden frame + green lawn
+void drawBackground(float dayFactor = 1.0f);   
+void drawGameBoard();                          
 
 // One hole: dark hole + mole (clipped so it comes OUT of the hole) + front lip.
 // raise 0 = hidden, 1 = fully out.  If raise <= 0 only the empty hole is drawn.
@@ -165,6 +164,6 @@ void drawDayNightTint(float dayFactor);
 // Call this once per frame, after glClear and before your HUD text.
 void drawGameGraphics(const MoleView* moles = 0, float dayFactor = 1.0f);
 
-} // namespace WhackGfx
+} 
 
-#endif // WHACK_GRAPHICS_H
+#endif 
